@@ -19,6 +19,7 @@ dist/
 .next/
 out/
 backend/uploads/
+docs/
 
 # Environment
 .env

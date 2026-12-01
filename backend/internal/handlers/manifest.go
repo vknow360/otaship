@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -47,6 +48,8 @@ var (
 	manifestCache      = make(map[string]*manifestCacheEntry)
 	manifestCacheMutex sync.RWMutex
 )
+
+var HasPendingEvents atomic.Bool
 
 func manifestCacheKey(projectID, platform, runtime, channel string) string {
 	return projectID + ":" + platform + ":" + runtime + ":" + channel
@@ -352,6 +355,7 @@ func logDownloadEvent(
 	recentDownloadsMutex.Lock()
 	recentDownloads[cacheKey] = time.Now()
 	recentDownloadsMutex.Unlock()
+	HasPendingEvents.Store(true)
 }
 
 func shouldReceiveUpdate(percentage int, deviceHash string) bool {
