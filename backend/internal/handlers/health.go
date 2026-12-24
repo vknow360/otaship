@@ -8,7 +8,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-func HealthCheck(db *pgxpool.Pool) http.HandlerFunc {
+func HealthCheckDB(db *pgxpool.Pool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		dbErr := db.Ping(r.Context())
 
@@ -23,6 +23,29 @@ func HealthCheck(db *pgxpool.Pool) http.HandlerFunc {
 		result := map[string]interface{}{
 			"status": status,
 			"db":     statusString(dbErr),
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(httpStatus)
+		json.NewEncoder(w).Encode(result)
+	}
+}
+
+func HealthCheck(db *pgxpool.Pool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		// dbErr := db.Ping(r.Context())
+
+		status := "ok"
+		httpStatus := http.StatusOK
+
+		// if dbErr != nil {
+		// 	status = "degraded"
+		// 	httpStatus = http.StatusServiceUnavailable
+		// }
+
+		result := map[string]interface{}{
+			"status": status,
+			//"db":     "ok",
 		}
 
 		w.Header().Set("Content-Type", "application/json")

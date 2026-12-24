@@ -58,10 +58,19 @@ func main() {
 	ctx := context.Background()
 
 	dbURL := os.Getenv("DATABASE_URL")
-	db, err := pgxpool.New(ctx, dbURL)
+	config, err := pgxpool.ParseConfig(dbURL)
+	if err != nil {
+		panic(err)
+	}
+	config.MinConns = 0
+	config.MaxConnIdleTime = 1 * time.Minute
+	//config.HealthCheckPeriod = 0
+
+	db, err := pgxpool.NewWithConfig(ctx, config)
 	if err != nil {
 		panic("Failed to connect to database: " + err.Error())
 	}
+
 	if err = runMigrations(dbURL); err != nil {
 		slog.Error("Migration failed:", slog.Any("error", err))
 		os.Exit(1)
@@ -92,6 +101,8 @@ func main() {
 	}
 
 	setDefaultProvider(queries, providers)
+
+	handlers.HasPendingEvents.Store(true)
 
 	r := chi.NewRouter()
 	r.Use(logger.Middleware)
@@ -256,6 +267,7 @@ func runMigrations(dbURL string) error {
 	if err != nil {
 		return err
 	}
+	defer m.Close()
 
 	if err := m.Up(); err != nil && err != migrate.ErrNoChange {
 		return err
@@ -275,6 +287,9 @@ func startAggregationJob(pool *pgxpool.Pool) {
 }
 
 func prune(pool *pgxpool.Pool) {
+	if !handlers.HasPendingEvents.Swap(false) {
+		return
+	}
 	ctx := context.Background()
 	cutoff := time.Now().UTC().Truncate(24 * time.Hour)
 
@@ -284,6 +299,7 @@ func prune(pool *pgxpool.Pool) {
 
 	tx, err := pool.Begin(ctx)
 	if err != nil {
+		handlers.HasPendingEvents.Store(true)
 		slog.Error("Failed to begin transaction", slog.Any("error", err))
 		return
 	}
@@ -293,12 +309,14 @@ func prune(pool *pgxpool.Pool) {
 
 	err = qtx.AggregateDownloadEvents(ctx, pgCutoff)
 	if err != nil {
+		handlers.HasPendingEvents.Store(true)
 		slog.Error("Aggregation failed", slog.Any("error", err))
 		return
 	}
 
 	err = qtx.DeleteAggregatedEvents(ctx, pgCutoff)
 	if err != nil {
+		handlers.HasPendingEvents.Store(true)
 		slog.Error("Failed to delete aggregated events", slog.Any("error", err))
 	} else {
 		slog.Info("Aggregation complete", slog.Time("cutoff", cutoff))
@@ -306,6 +324,7 @@ func prune(pool *pgxpool.Pool) {
 
 	err = tx.Commit(ctx)
 	if err != nil {
+		handlers.HasPendingEvents.Store(true)
 		slog.Error("Failed to commit transaction", slog.Any("error", err))
 	}
 }
